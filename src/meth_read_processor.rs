@@ -134,6 +134,7 @@ pub enum SiteMethInfo {
         /// Output of the deep learning model
         pileup_model_prob: f32,
         cov: u32,
+        ps_id: Option<i32>,
     },
     /// Info produced in 'count' pileup mode
     Count {
@@ -141,6 +142,7 @@ pub enum SiteMethInfo {
         unmeth_cov: u32,
         mean_meth_prob: f32,
         mean_unmeth_prob: f32,
+        ps_id: Option<i32>,
     },
 }
 
@@ -176,6 +178,12 @@ impl SiteMethInfo {
                 unmeth_cov,
                 ..
             } => *meth_cov + *unmeth_cov,
+        }
+    }
+
+    pub fn ps_id(&self) -> Option<i32> {
+        match self {
+            SiteMethInfo::Model { ps_id, .. } | SiteMethInfo::Count { ps_id, .. } => *ps_id,
         }
     }
 }
@@ -358,7 +366,7 @@ impl HaplotypeMethProbPileupColumn {
     /// Note that bases are given a meth prob of 0 if the value is missing, so these are added to
     /// the unmeth_cov count first.
     ///
-    pub fn get_count_mode_summary_stats(&self) -> SiteMethInfo {
+    pub fn get_count_mode_summary_stats(&self, ps_id: Option<i32>) -> SiteMethInfo {
         let mut meth_cov = 0;
         let mut unmeth_cov = self.cov() - self.meth_probs.len() as u32;
         let mut mean_meth_prob = 0.0;
@@ -385,6 +393,7 @@ impl HaplotypeMethProbPileupColumn {
             unmeth_cov,
             mean_meth_prob,
             mean_unmeth_prob,
+            ps_id,
         }
     }
 
@@ -473,6 +482,7 @@ struct TrackCpGFeatures {
     ref_pos: i64,
     cov: u32,
     features: Vec<f32>,
+    ps_id: Option<i32>,
 }
 
 impl TrackCpGFeatures {
@@ -481,6 +491,7 @@ impl TrackCpGFeatures {
             ref_pos: 0,
             cov: 0,
             features: Vec::new(),
+            ps_id: None,
         }
     }
 
@@ -764,6 +775,7 @@ impl<'a> PostPileupData<'a> {
             let smi = SiteMethInfo::Model {
                 pileup_model_prob: pileup_prob,
                 cov: call_site_data.cov,
+                ps_id: if track_id > 0 { call_site_data.ps_id } else { None },
             };
 
             self.site_meth_info.track_site_probs[track_id].insert(call_site_data.ref_pos, smi);
@@ -800,6 +812,10 @@ impl<'a> PostPileupData<'a> {
         let mut cpg = TrackCpGFeatures::new();
         cpg.ref_pos = ref_pos;
         cpg.cov = col.cov();
+        cpg.ps_id = match col.ps_state {
+            PsState::Single(id) => Some(id),
+            _ => None,
+        };
 
         cpg.features = Self::process_pileup_to_features(col, is_adjacent_cpg);
 
@@ -823,8 +839,17 @@ impl<'a> PostPileupData<'a> {
             return;
         }
 
+        let ps_id = if track_id > 0 {
+            match col.ps_state {
+                PsState::Single(id) => Some(id),
+                _ => None,
+            }
+        } else {
+            None
+        };
+
         self.site_meth_info.track_site_probs[track_id]
-            .insert(ref_pos, col.get_count_mode_summary_stats());
+            .insert(ref_pos, col.get_count_mode_summary_stats(ps_id));
     }
 
     /// Update site data

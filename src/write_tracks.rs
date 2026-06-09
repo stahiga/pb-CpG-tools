@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use log::info;
 use rust_vc_utils::bigwig_utils;
 use unwrap::unwrap;
@@ -99,7 +101,7 @@ fn write_site_meth_prob_bed_track_file(
         writeln!(f, "{}", bed_header_line).unwrap();
     }
 
-    let col_label = get_python_script_bed_labels(tt);
+    let base_label = get_python_script_bed_labels(tt);
 
     for (chrom_index, chrom_site_meth_info) in genome_site_meth_info.chroms.iter().enumerate() {
         let chrom_name = genome_site_meth_info.chrom_list.data[chrom_index]
@@ -107,6 +109,10 @@ fn write_site_meth_prob_bed_track_file(
             .as_str();
         for (&ref_pos, site_meth_info) in chrom_site_meth_info.get_track(tt).iter() {
             let score = site_meth_info.pileup_output_score();
+            let col_label: Cow<'static, str> = match site_meth_info.ps_id() {
+                Some(ps) => Cow::Owned(format!("{base_label}:{ps}")),
+                None => Cow::Borrowed(base_label),
+            };
             write!(
                 f,
                 "{}\t{}\t{}\t{:.1}\t{}\t{}\t",
